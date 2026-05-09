@@ -1,5 +1,16 @@
 # Batch Watermark — v2.0
 
+**Seleccionar idioma / Select language:**
+- [🇪🇸 Español](#batch-watermark--v20-1)
+- [🇺🇸 English](#batch-watermark--v20-2)
+
+---
+
+---
+
+<a name="batch-watermark--v20-1"></a>
+# 🇪🇸 Batch Watermark — v2.0
+
 Herramienta de escritorio para aplicar una marca de agua (logo PNG) a cientos de imágenes de forma automática, rápida y sin perder calidad.
 
 ---
@@ -140,22 +151,17 @@ Permite **abortar el procesamiento** en cualquier momento. Los hilos activos ter
 
 ### Opción B — Desde el código fuente (requiere Python 3.10+)
 
-**1. Clonar o descargar el proyecto**
-```
-Descargar los archivos watermark.py y requirements.txt
-```
-
-**2. Instalar dependencias**
+**1. Instalar dependencias**
 ```bash
 pip install -r requirements.txt
 ```
 
-**3. Ejecutar la interfaz gráfica**
+**2. Ejecutar la interfaz gráfica**
 ```bash
 python watermark.py
 ```
 
-**4. (Opcional) Ejecutar en modo línea de comandos**
+**3. (Opcional) Ejecutar en modo línea de comandos**
 ```bash
 python watermark.py --cli \
   --input   "C:/fotos" \
@@ -230,10 +236,10 @@ Depende del tamaño de las fotos y del disco. En un equipo moderno con SSD, entr
 
 ```
 MarcaAgua/
-├── watermark.py          # Código fuente completo
-├── watermark.spec        # Configuración de PyInstaller
-├── requirements.txt      # Dependencias Python
-├── README.md             # Este archivo
+├── watermark.py             # Código fuente completo
+├── watermark.spec           # Configuración de PyInstaller
+├── requirements.txt         # Dependencias Python
+├── README.md                # Este archivo
 ├── dist/
 │   └── BatchWatermark.exe   # Ejecutable listo para usar
 └── build/                   # Archivos temporales de compilación (ignorar)
@@ -243,5 +249,257 @@ MarcaAgua/
 
 ## Créditos
 
-Desarrollado con Python + Pillow + tkinter.  
+Desarrollado con Python + Pillow + tkinter.
 Empaquetado con PyInstaller para uso portátil sin dependencias.
+
+[⬆ Volver al inicio](#batch-watermark--v20)
+
+---
+
+---
+
+<a name="batch-watermark--v20-2"></a>
+# 🇺🇸 Batch Watermark — v2.0
+
+A desktop tool to automatically apply a watermark (PNG logo) to hundreds of images — fast, without losing quality, and without touching the originals.
+
+---
+
+## Why does this tool exist?
+
+Manually editing 400 or 700 photos one by one to add a logo is simply not practical. Batch Watermark solves that: select your folder, your logo, adjust the settings, press a button, and the program handles the entire batch on its own while you do something else.
+
+---
+
+## Versions
+
+| Version | Description |
+|---------|-------------|
+| **v1.0** | Basic command-line script. Functional but no visual interface. Required typing commands in the terminal. |
+| **v2.0** | Full graphical interface with live preview, customizable position, parallel processing, progress bar, and standalone executable. |
+
+---
+
+## Main Features
+
+### Batch processing
+- Processes **400 to 700+ images** in a single run.
+- Automatically finds all `.png`, `.jpg`, `.jpeg`, and `.webp` files inside the input folder.
+- Saves results to a **separate output folder** — originals are never touched.
+- Uses **4 parallel threads** (simultaneous processing) to finish up to 4× faster than sequential processing.
+
+### Preserved image quality
+- **JPG / JPEG** → saved with `quality=95` and `subsampling=0`. Virtually no visible loss. Original EXIF metadata (date, camera, GPS, etc.) is preserved.
+- **PNG** → lossless, maximum quality, transparency intact.
+- **WebP** → `quality=95`, high compression method.
+- The original photo is **never recompressed more than once**.
+
+### Logo and watermark
+- The logo must be a **PNG file with a transparent background**.
+- **Adjustable opacity** from 1% to 100% — from nearly invisible to fully solid.
+- **Relative size** as a percentage of each photo's width — the logo looks proportional on both small and 4K photos.
+- **Position** selectable from a menu:
+  - Bottom right
+  - Bottom left
+  - Top right
+  - Top left
+  - Center
+  - **Custom** — manual X and Y coordinates, in percentage or pixels
+
+### Custom position
+When **Custom** is selected in the position menu, two modes appear:
+
+- **Percentage (%)** — recommended for batches. `X: 80%, Y: 90%` places the logo at 80% of the width and 90% of the height of each photo, regardless of resolution. Works consistently across all images in the batch.
+- **Pixels (px)** — fixed coordinate from the top-left corner. Useful when editing a single photo and the exact position is known. When used on a batch with different image sizes, the program shows a warning.
+
+### Margin
+Pixel distance between the logo and the edge of the photo. Applies to preset positions (not to custom).
+
+### Live preview
+- The right panel shows **exactly how the logo will look** before processing anything.
+- You can select a **real photo** from your batch to preview on.
+- Without a real photo, it shows the logo over a neutral dark background.
+- The preview updates automatically when any slider is released or the position changes.
+
+### Robustness
+- If an image is **corrupted or damaged**, the program skips it, logs the error, and continues with the rest of the batch.
+- At the end it shows a summary of how many were processed successfully and which ones failed.
+
+### Cancel button
+Allows **aborting the process** at any time. Active threads finish their current image and then stop cleanly.
+
+### Progress bar and speed
+- Shows `processed images / total`.
+- Shows real-time speed (`img/s`).
+
+---
+
+## Interface
+
+```
+┌─────────────────────────────────┬──────────────────────────────────┐
+│  FILES                          │                                  │
+│  Input folder      [ … ]        │                                  │
+│  Output folder     [ … ]        │        LIVE PREVIEW              │
+│  PNG Logo          [ … ]        │                                  │
+│  10 images found                │   (shows the logo over the       │
+│                                 │    photo with current settings   │
+│  SETTINGS                       │    in real time)                 │
+│  Opacity   ──────●──  50  %     │                                  │
+│  Size      ──●──────  15  %     │                                  │
+│  Margin    ──●──────  20  px    │                                  │
+│  Position  [ Bottom right     ] │                                  │
+│                                 │                                  │
+│  PROGRESS                       │                                  │
+│  [████████████░░░░] 340/500     │                                  │
+│  3.2 img/s           ✓ Done     │                                  │
+│  [ error log ]                  │                                  │
+│                                 │                                  │
+│  [ Start ]    [ Cancel ]        │                                  │
+└─────────────────────────────────┴──────────────────────────────────┘
+```
+
+---
+
+## Technologies used
+
+| Technology | Version | Purpose |
+|------------|---------|---------|
+| **Python** | 3.10+ | Core language |
+| **Pillow** | 12.x | Image processing (open, composite, save) |
+| **tkinter** | stdlib | Graphical interface (included in Python, no extra install) |
+| **tqdm** | 4.67+ | Progress bar in CLI mode |
+| **concurrent.futures** | stdlib | Parallel processing with threads |
+| **threading** | stdlib | Separate worker thread to keep the UI responsive |
+| **PyInstaller** | 6.x | Packaging into a standalone `.exe` |
+
+---
+
+## Supported formats
+
+| Format | Input | Output | Notes |
+|--------|-------|--------|-------|
+| `.jpg` / `.jpeg` | ✓ | ✓ | quality=95, preserves EXIF |
+| `.png` | ✓ | ✓ | Lossless, transparency intact |
+| `.webp` | ✓ | ✓ | quality=95 |
+
+---
+
+## Installation and usage
+
+### Option A — Executable (recommended, no installation needed)
+
+1. Download `BatchWatermark.exe` from the `dist/` folder.
+2. Copy it to your USB drive or anywhere you want.
+3. Double-click to open. No Python or any installation required.
+
+> **First time on Windows:** a SmartScreen warning may appear.
+> Click **"More info"** → **"Run anyway"**.
+> This is normal for executables without a commercial digital signature.
+
+---
+
+### Option B — From source code (requires Python 3.10+)
+
+**1. Install dependencies**
+```bash
+pip install -r requirements.txt
+```
+
+**2. Launch the graphical interface**
+```bash
+python watermark.py
+```
+
+**3. (Optional) Run in command-line mode**
+```bash
+python watermark.py --cli \
+  --input   "C:/photos" \
+  --output  "C:/photos_watermarked" \
+  --logo    "C:/logo.png" \
+  --opacity 50 \
+  --size    15 \
+  --margin  20 \
+  --position bottom_right
+```
+
+| Argument | Description | Default |
+|----------|-------------|---------|
+| `--input` | Folder with the original images | — |
+| `--output` | Output folder | — |
+| `--logo` | Path to the transparent PNG logo | — |
+| `--opacity` | Logo opacity in % (1–100) | 50 |
+| `--size` | Logo size as % of photo width | 15 |
+| `--margin` | Margin in pixels from the edge | 20 |
+| `--position` | `bottom_right`, `bottom_left`, `top_right`, `top_left`, `center` | `bottom_right` |
+
+---
+
+### Option C — Recompile the executable
+
+If you modify the code and want to generate a new `.exe`:
+
+```bash
+pip install pyinstaller
+python -m PyInstaller watermark.spec --clean
+```
+
+The new executable will be in `dist/BatchWatermark.exe`.
+
+---
+
+## Recommended workflow
+
+1. Open `BatchWatermark.exe`.
+2. Select your **photos folder** → the program shows how many it found.
+3. Select the **output folder** (created automatically if it doesn't exist).
+4. Select your **PNG logo** with a transparent background.
+5. In the right panel, click **"Click here to select a test photo"** and pick a representative photo from your batch.
+6. Adjust **opacity**, **size**, and **margin** with the sliders while watching the live result.
+7. Choose the **logo position**.
+8. When you're happy with the preview, press **Start**.
+9. Follow the progress bar. You can cancel at any time.
+10. When done, check the log for any images that had errors.
+
+---
+
+## FAQ
+
+**Are the original photos modified?**
+No. The program always writes to the output folder. The originals are untouched.
+
+**Is quality lost during processing?**
+Not visibly. JPG is saved at quality=95 (the practical maximum), PNG is lossless, WebP at quality=95.
+
+**Does it work with photos of different sizes in the same batch?**
+Yes. The logo size is calculated as a percentage of each photo's individual width, so it looks proportional in all of them.
+
+**Why does Windows warn me when opening the .exe?**
+Because the executable doesn't have a commercial digital signature (which costs money). It is completely safe — you can review the source code in `watermark.py`.
+
+**How long does it take to process 500 photos?**
+Depends on photo size and disk speed. On a modern computer with an SSD, between 2 and 5 minutes for 500 standard JPG photos.
+
+---
+
+## Project structure
+
+```
+MarcaAgua/
+├── watermark.py             # Full source code
+├── watermark.spec           # PyInstaller configuration
+├── requirements.txt         # Python dependencies
+├── README.md                # This file
+├── dist/
+│   └── BatchWatermark.exe   # Ready-to-use executable
+└── build/                   # Temporary build files (ignore)
+```
+
+---
+
+## Credits
+
+Built with Python + Pillow + tkinter.
+Packaged with PyInstaller for portable use without dependencies.
+
+[⬆ Back to top](#batch-watermark--v20)
