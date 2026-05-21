@@ -31,9 +31,33 @@ POSITIONS = {
     "Personalizado":      "custom",
 }
 
+# Tamaños de papel en pulgadas (ancho, alto) — orientación portrait
+# Resoluciones en píxeles (ancho, alto). None = personalizado.
+RESOLUTIONS: dict[str, tuple[int, int] | None] = {
+    "2048 × 1536":        (2048, 1536),
+    "1920 × 1080  (FHD)": (1920, 1080),
+    "3840 × 2160  (4K)":  (3840, 2160),
+    "4096 × 3072":        (4096, 3072),
+    "Personalizado":      None,
+}
+
+DPI_OPTIONS = [72, 150, 300, 600]
+
 # ---------------------------------------------------------------------------
 # Lógica de procesamiento
 # ---------------------------------------------------------------------------
+
+def scale_image(
+    image: Image.Image,
+    target_px: tuple[int, int],
+) -> Image.Image:
+    """Escala la imagen para que quepa en target_px manteniendo proporción."""
+    target_w, target_h = target_px
+    iw, ih = image.size
+    ratio = min(target_w / iw, target_h / ih)
+    new_w, new_h = max(1, int(iw * ratio)), max(1, int(ih * ratio))
+    return image.resize((new_w, new_h), Image.LANCZOS)
+
 
 def load_logo(logo_path: Path, opacity: float) -> Image.Image:
     logo = Image.open(logo_path).convert("RGBA")
@@ -96,15 +120,27 @@ def apply_watermark(
     return Image.alpha_composite(base, overlay)
 
 
-def save_image(composite: Image.Image, dest_path: Path, source_ext: str, exif_bytes: bytes | None) -> None:
+def save_image(
+    composite: Image.Image,
+    dest_path: Path,
+    source_ext: str,
+    exif_bytes: bytes | None,
+    dpi: int | None = None,
+) -> None:
     ext = source_ext.lower()
+    dpi_tuple = (dpi, dpi) if dpi else None
     if ext == ".png":
-        composite.save(dest_path, format="PNG", optimize=False)
+        kw: dict = {"format": "PNG", "optimize": False}
+        if dpi_tuple:
+            kw["dpi"] = dpi_tuple
+        composite.save(dest_path, **kw)
     elif ext in {".jpg", ".jpeg"}:
         rgb = composite.convert("RGB")
-        kw: dict = {"format": "JPEG", "quality": 95, "subsampling": 0}
+        kw = {"format": "JPEG", "quality": 95, "subsampling": 0}
         if exif_bytes:
             kw["exif"] = exif_bytes
+        if dpi_tuple:
+            kw["dpi"] = dpi_tuple
         rgb.save(dest_path, **kw)
     elif ext == ".webp":
         composite.save(dest_path, format="WEBP", quality=95, method=6)
@@ -135,22 +171,27 @@ def images_have_mixed_sizes(images: list[Path]) -> bool:
 def process_single(
     img_path: Path,
     dest_path: Path,
-    logo_master: Image.Image,
+    logo_master: Image.Image | None,
     size_pct: float,
     margin: int,
     position: str,
     custom_x: float,
     custom_y: float,
     custom_unit: str,
+    scale_px: tuple[int, int] | None = None,
+    scale_dpi: int | None = None,
 ) -> str | None:
     try:
         with Image.open(img_path) as img:
             exif_bytes: bytes | None = img.info.get("exif")
             img = ImageOps.exif_transpose(img)
-            logo_scaled = resize_logo(logo_master.copy(), img.width, size_pct)
-            composite = apply_watermark(img, logo_scaled, margin, position,
-                                        custom_x, custom_y, custom_unit)
-            save_image(composite, dest_path, img_path.suffix, exif_bytes)
+            if scale_px is not None:
+                img = scale_image(img, scale_px)
+            if logo_master is not None:
+                logo_scaled = resize_logo(logo_master.copy(), img.width, size_pct)
+                img = apply_watermark(img, logo_scaled, margin, position,
+                                      custom_x, custom_y, custom_unit)
+            save_image(img, dest_path, img_path.suffix, exif_bytes, dpi=scale_dpi)
         return None
     except Exception as exc:
         return str(exc)
@@ -159,7 +200,7 @@ def process_single(
 def process_batch(
     input_dir: Path,
     output_dir: Path,
-    logo_path: Path,
+    logo_path: Path | None,
     opacity: float,
     size_pct: float,
     margin: int,
@@ -168,6 +209,8 @@ def process_batch(
     custom_x: float = 0,
     custom_y: float = 0,
     custom_unit: str = "pct",
+    scale_px: tuple[int, int] | None = None,
+    scale_dpi: int | None = None,
     progress_cb=None,
     log_cb=None,
     cancel_flag=None,
@@ -189,13 +232,14 @@ def process_batch(
     total = len(images)
     log(f"Imágenes encontradas: {total}")
 
-    logo_master = load_logo(logo_path, opacity)
+    logo_master = load_logo(logo_path, opacity) if logo_path else None
     errors: list[tuple[str, str]] = []
     done = 0
     t0 = perf_counter()
 
     submit_kw = dict(size_pct=size_pct, margin=margin, position=position,
-                     custom_x=custom_x, custom_y=custom_y, custom_unit=custom_unit)
+                     custom_x=custom_x, custom_y=custom_y, custom_unit=custom_unit,
+                     scale_px=scale_px, scale_dpi=scale_dpi)
 
     if log_cb:
         futures = {}
@@ -465,6 +509,147 @@ def run_gui():
     make_slider_row(sliders_frame, 1, "Tamaño",   var_size,    1,  50,  "%")
     make_slider_row(sliders_frame, 2, "Margen",   var_margin,  0,  100, "px")
 
+    divider(left)
+
+    # ── Escalado ──────────────────────────────────────────────────────────
+    lbl(left, "ESCALADO", bold=True, color=SUBTEXT, size=8).pack(anchor="w", padx=16)
+
+    scale_frame = tk.Frame(left, bg=BG)
+    scale_frame.pack(fill="x", padx=12, pady=2)
+
+    var_scale_enabled  = tk.BooleanVar(value=False)
+    var_scale_res      = tk.StringVar(value=list(RESOLUTIONS.keys())[0])
+    var_scale_custom_w = tk.IntVar(value=2048)
+    var_scale_custom_h = tk.IntVar(value=1536)
+    var_dpi_enabled    = tk.BooleanVar(value=False)
+    var_scale_dpi      = tk.IntVar(value=300)
+
+    # Checkbox activar escalado
+    tk.Checkbutton(
+        scale_frame, text="Activar escalado", variable=var_scale_enabled,
+        bg=BG, fg=TEXT, selectcolor=PANEL2, activebackground=BG,
+        activeforeground=TEXT, font=FONT, cursor="hand2",
+        command=lambda: _on_scale_toggle(),
+    ).pack(anchor="w", pady=(2, 4))
+
+    scale_opts = tk.Frame(scale_frame, bg=BG)
+    scale_opts.pack(fill="x")
+    scale_opts.columnconfigure(1, weight=1)
+
+    # ── Resolución en píxeles ─────────────────────────────────────────────
+    lbl(scale_opts, "Resolución", bold=True, size=9).grid(row=0, column=0, sticky="w", padx=(4, 6), pady=3)
+    res_menu = ttk.Combobox(scale_opts, textvariable=var_scale_res,
+                            values=list(RESOLUTIONS.keys()),
+                            state="readonly", width=20, font=FONT_SM)
+    res_menu.grid(row=0, column=1, sticky="w", pady=3)
+
+    # Campos personalizado px
+    custom_px_frame = tk.Frame(scale_opts, bg=BG)
+    lbl(custom_px_frame, "Ancho:", bold=True, size=9).grid(row=0, column=0, sticky="w", padx=(4, 4))
+    tk.Spinbox(custom_px_frame, from_=1, to=99999, increment=1,
+               textvariable=var_scale_custom_w, width=6,
+               bg=PANEL2, fg=ACCENT, buttonbackground="#45475a",
+               insertbackground=ACCENT, relief="flat", font=FONT_SM,
+               command=lambda: _update_scale_info()).grid(row=0, column=1, padx=(0, 8))
+    lbl(custom_px_frame, "Alto:", bold=True, size=9).grid(row=0, column=2, sticky="w", padx=(0, 4))
+    tk.Spinbox(custom_px_frame, from_=1, to=99999, increment=1,
+               textvariable=var_scale_custom_h, width=6,
+               bg=PANEL2, fg=ACCENT, buttonbackground="#45475a",
+               insertbackground=ACCENT, relief="flat", font=FONT_SM,
+               command=lambda: _update_scale_info()).grid(row=0, column=3)
+    lbl(custom_px_frame, "px", color=SUBTEXT, size=9).grid(row=0, column=4, padx=(4, 0))
+
+    # ── DPI opcional ──────────────────────────────────────────────────────
+    dpi_row = tk.Frame(scale_opts, bg=BG)
+    dpi_row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+    tk.Checkbutton(
+        dpi_row, text="DPI (opcional):", variable=var_dpi_enabled,
+        bg=BG, fg=TEXT, selectcolor=PANEL2, activebackground=BG,
+        activeforeground=TEXT, font=FONT_SM, cursor="hand2",
+        command=lambda: _on_dpi_toggle(),
+    ).pack(side="left")
+
+    _dpi_btns: dict[int, tk.Button] = {}
+    dpi_btn_frame = tk.Frame(dpi_row, bg=BG)
+    dpi_btn_frame.pack(side="left", padx=(4, 0))
+
+    def _select_dpi(v: int):
+        var_scale_dpi.set(v)
+        for dv, b in _dpi_btns.items():
+            b.config(bg=ACCENT if dv == v else "#45475a",
+                     activebackground=ACCENT_H if dv == v else "#585b70")
+        _update_scale_info()
+
+    for d in DPI_OPTIONS:
+        b = tk.Button(dpi_btn_frame, text=str(d), width=5,
+                      bg=ACCENT if d == 300 else "#45475a",
+                      fg="white", activeforeground="white",
+                      activebackground=ACCENT_H if d == 300 else "#585b70",
+                      relief="flat", font=FONT_SM, cursor="hand2", bd=0, padx=4, pady=3,
+                      command=lambda v=d: _select_dpi(v))
+        b.pack(side="left", padx=(0, 3))
+        _dpi_btns[d] = b
+
+    # Etiqueta de resultado
+    scale_info_lbl = lbl(scale_opts, "", color=ACCENT, size=8)
+    scale_info_lbl.grid(row=3, column=0, columnspan=2, sticky="w", padx=4, pady=(4, 2))
+
+    def _get_target_px() -> tuple[int, int] | None:
+        res = RESOLUTIONS.get(var_scale_res.get())
+        if res is not None:
+            return res
+        try:
+            return int(var_scale_custom_w.get()), int(var_scale_custom_h.get())
+        except (tk.TclError, ValueError):
+            return None
+
+    def _update_scale_info(*_):
+        if not var_scale_enabled.get():
+            scale_info_lbl.config(text="")
+            return
+        px = _get_target_px()
+        if px is None:
+            scale_info_lbl.config(text="")
+            return
+        pw, ph = px
+        if var_dpi_enabled.get():
+            dpi = var_scale_dpi.get()
+            w_in, h_in = pw / dpi, ph / dpi
+            w_cm, h_cm = w_in * 2.54, h_in * 2.54
+            scale_info_lbl.config(
+                text=f"→ {pw} × {ph} px  |  {w_in:.2f}\" × {h_in:.2f}\"  |  {w_cm:.1f} × {h_cm:.1f} cm  @ {dpi} DPI"
+            )
+        else:
+            scale_info_lbl.config(text=f"→ {pw} × {ph} px")
+
+    def _on_res_changed(_=None):
+        if RESOLUTIONS.get(var_scale_res.get()) is None:
+            custom_px_frame.grid(row=1, column=0, columnspan=2, sticky="w", padx=4, pady=(0, 4))
+        else:
+            custom_px_frame.grid_remove()
+        _update_scale_info()
+
+    def _on_dpi_toggle():
+        state = "normal" if var_dpi_enabled.get() else "disabled"
+        for b in _dpi_btns.values():
+            b.config(state=state)
+        _update_scale_info()
+
+    def _on_scale_toggle():
+        state = "normal" if var_scale_enabled.get() else "disabled"
+        res_menu.config(state="readonly" if var_scale_enabled.get() else "disabled")
+        for b in _dpi_btns.values():
+            b.config(state=state)
+        _update_scale_info()
+
+    res_menu.bind("<<ComboboxSelected>>", _on_res_changed)
+    var_scale_custom_w.trace_add("write", _update_scale_info)
+    var_scale_custom_h.trace_add("write", _update_scale_info)
+
+    # Estado inicial DPI desactivado
+    _on_dpi_toggle()
+
     # ── Posición ──────────────────────────────────────────────────────────
     pos_frame = tk.Frame(left, bg=BG)
     pos_frame.pack(fill="x", padx=12, pady=(4, 2))
@@ -480,6 +665,9 @@ def run_gui():
     def _refresh(*_):
         if _refresh_fn:
             _refresh_fn[0]()
+
+    # Estado inicial escalado: desactivado
+    _on_scale_toggle()
 
     # Panel personalizado (oculto por defecto)
     custom_frame = tk.Frame(left, bg=PANEL, padx=10, pady=8)
@@ -763,11 +951,20 @@ def run_gui():
     def validate() -> str | None:
         if not var_input.get() or not Path(var_input.get()).is_dir():
             return "Selecciona una carpeta de entrada válida."
-        if not var_logo.get() or not Path(var_logo.get()).is_file():
-            return "Selecciona un archivo de logo PNG válido."
         if not var_output.get():
             return "Selecciona la carpeta de salida."
+        wm_on = var_logo.get() and Path(var_logo.get()).is_file()
+        sc_on = var_scale_enabled.get()
+        if not wm_on and not sc_on:
+            return "Activa al menos una operación: marca de agua o escalado."
+        if var_logo.get() and not Path(var_logo.get()).is_file():
+            return "El archivo de logo seleccionado no existe."
         return None
+
+    def _get_scale_px() -> tuple[int, int] | None:
+        if not var_scale_enabled.get():
+            return None
+        return _get_target_px()
 
     def check_mixed_sizes_warning() -> bool:
         """Devuelve True si se puede continuar. Muestra advertencia si se usan píxeles fijos."""
@@ -860,11 +1057,15 @@ def run_gui():
         log_text.delete("1.0", "end")
         log_text.config(state="disabled")
 
+        scale_px  = _get_scale_px()
+        scale_dpi = var_scale_dpi.get() if var_dpi_enabled.get() else None
+
         def worker():
+            logo_p = Path(var_logo.get()) if var_logo.get() and Path(var_logo.get()).is_file() else None
             ok, total = process_batch(
                 input_dir   = Path(var_input.get()),
                 output_dir  = Path(var_output.get()),
-                logo_path   = Path(var_logo.get()),
+                logo_path   = logo_p,
                 opacity     = var_opacity.get(),
                 size_pct    = var_size.get(),
                 margin      = var_margin.get(),
@@ -873,6 +1074,8 @@ def run_gui():
                 custom_x    = cx_val,
                 custom_y    = cy_val,
                 custom_unit = var_custom_unit.get(),
+                scale_px    = scale_px,
+                scale_dpi   = scale_dpi,
                 progress_cb = on_progress,
                 log_cb      = lambda m: root.after(0, lambda msg=m: log_append(msg)),
                 cancel_flag = cancel_flag,
@@ -899,34 +1102,58 @@ def run_gui():
 
 def run_cli():
     parser = argparse.ArgumentParser(
-        description="Aplica una marca de agua (logo PNG) a un lote de imágenes.",
+        description="Aplica marca de agua y/o escalado a un lote de imágenes.",
     )
-    parser.add_argument("--input",       required=True)
-    parser.add_argument("--output",      required=True)
-    parser.add_argument("--logo",        required=True)
-    parser.add_argument("--opacity",     type=float, default=50)
-    parser.add_argument("--size",        type=float, default=15)
-    parser.add_argument("--margin",      type=int,   default=20)
-    parser.add_argument("--position",    default="bottom_right", choices=list(POSITIONS.values()))
-    parser.add_argument("--custom-x",    type=float, default=50.0)
-    parser.add_argument("--custom-y",    type=float, default=50.0)
-    parser.add_argument("--custom-unit", default="pct", choices=["pct", "px"])
-    parser.add_argument("--cli",         action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--input",        required=True)
+    parser.add_argument("--output",       required=True)
+    parser.add_argument("--logo",         default=None,  help="Logo PNG (opcional si solo escalas)")
+    parser.add_argument("--opacity",      type=float, default=50)
+    parser.add_argument("--size",         type=float, default=15)
+    parser.add_argument("--margin",       type=int,   default=20)
+    parser.add_argument("--position",     default="bottom_right", choices=list(POSITIONS.values()))
+    parser.add_argument("--custom-x",     type=float, default=50.0)
+    parser.add_argument("--custom-y",     type=float, default=50.0)
+    parser.add_argument("--custom-unit",  default="pct", choices=["pct", "px"])
+    parser.add_argument("--scale-res",    default=None,
+                        help='Resolución predefinida: 2048x1536, 1920x1080, 3840x2160, 4096x3072')
+    parser.add_argument("--scale-width",  type=int, default=None, help="Ancho personalizado en píxeles")
+    parser.add_argument("--scale-height", type=int, default=None, help="Alto personalizado en píxeles")
+    parser.add_argument("--scale-dpi",    type=int, default=None, help="DPI opcional (solo metadato)")
+    parser.add_argument("--cli",          action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     input_dir  = Path(args.input)
     output_dir = Path(args.output)
-    logo_path  = Path(args.logo)
 
     if not input_dir.is_dir():
         sys.exit(f"Error: '{input_dir}' no existe.")
-    if not logo_path.is_file():
-        sys.exit(f"Error: logo '{logo_path}' no existe.")
+
+    logo_path: Path | None = None
+    if args.logo:
+        logo_path = Path(args.logo)
+        if not logo_path.is_file():
+            sys.exit(f"Error: logo '{logo_path}' no existe.")
+
+    _res_aliases = {
+        "2048x1536": (2048, 1536), "1920x1080": (1920, 1080),
+        "3840x2160": (3840, 2160), "4096x3072": (4096, 3072),
+    }
+    scale_px: tuple[int, int] | None = None
+    if args.scale_res:
+        scale_px = _res_aliases.get(args.scale_res.lower())
+        if scale_px is None:
+            sys.exit(f"Error: --scale-res '{args.scale_res}' no reconocido. Usa: 2048x1536, 1920x1080, 3840x2160, 4096x3072")
+    elif args.scale_width and args.scale_height:
+        scale_px = (args.scale_width, args.scale_height)
+
+    if not logo_path and scale_px is None:
+        sys.exit("Error: debes indicar --logo y/o --scale-res / --scale-width+--scale-height.")
 
     process_batch(input_dir, output_dir, logo_path,
                   args.opacity, args.size, args.margin,
                   args.position, MAX_WORKERS,
-                  args.custom_x, args.custom_y, args.custom_unit)
+                  args.custom_x, args.custom_y, args.custom_unit,
+                  scale_px=scale_px, scale_dpi=args.scale_dpi)
 
 
 # ---------------------------------------------------------------------------

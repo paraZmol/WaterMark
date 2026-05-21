@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pyinstaller watermark.spec)",
+      "Bash(python -m PyInstaller watermark.spec)"
+    ]
+  }
+}
